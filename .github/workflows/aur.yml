@@ -2,7 +2,7 @@ name: AUR
 
 on:
   schedule:
-    - cron: '17 3 * * *' # daily, 11:17 Asia/Shanghai
+    - cron: "17 3 * * *" # daily, 11:17 Asia/Shanghai
   workflow_dispatch:
   push:
     branches: [main]
@@ -11,9 +11,13 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: aur-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -33,6 +37,7 @@ jobs:
           pacman -Syu --noconfirm --needed git namcap pacman-contrib python shellcheck
           useradd --create-home builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
           install -d -o builder -g builder /tmp/build /tmp/out /tmp/src
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +46,10 @@ jobs:
         run: chown -R builder:builder .
       - name: Test the updater
         run: python3 -m unittest discover -s tests
+      - name: Verify committed .SRCINFO
+        if: github.event_name == 'pull_request'
+        working-directory: packages/${{ matrix.package }}
+        run: sudo -u builder makepkg --printsrcinfo | diff -u .SRCINFO -
       - name: Check upstream for a new release
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || matrix.package == 'mihomo-smart-bin'
         env:
@@ -50,8 +59,9 @@ jobs:
         working-directory: packages/${{ matrix.package }}
         run: |
           sudo -u builder makepkg --printsrcinfo | diff -u .SRCINFO -
-          namcap PKGBUILD
-          shellcheck --shell=bash --exclude=SC2034,SC2154 PKGBUILD
+          namcap PKGBUILD | tee /tmp/namcap-pkgbuild.log
+          if grep -F " E: " /tmp/namcap-pkgbuild.log; then exit 1; fi
+          shellcheck PKGBUILD
       - name: Build in a clean environment
         working-directory: packages/${{ matrix.package }}
         run: |
@@ -61,9 +71,9 @@ jobs:
       - name: Install and test
         run: |
           pacman -U --noconfirm /tmp/out/*.pkg.tar.zst
-          # pydepends misreads bundled interpreters (Faceform Wrap ships Python 3.8).
+          # pydepends misreads bundled interpreters (Faceform Wrap ships bundled Python).
           namcap -e pydepends /tmp/out/*.pkg.tar.zst | tee /tmp/namcap.log
-          if grep " E: " /tmp/namcap.log; then exit 1; fi
+          if grep -F " E: " /tmp/namcap.log; then exit 1; fi
           bash scripts/smoke.sh "$PACKAGE"
       - name: Stage tested package files
         run: bash scripts/stage-package.sh "$PACKAGE"
@@ -79,17 +89,27 @@ jobs:
     needs: build
     # Release every package that built and tested, even if another one failed.
     if: >-
-      always() && github.repository == 'liblaf/aur' && github.ref == 'refs/heads/main' &&
+      !cancelled() &&
+      (needs.build.result == 'success' || needs.build.result == 'failure') &&
+      github.repository == 'liblaf/aur' &&
+      github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     container: archlinux:base
-    environment: aur-publish
+    environment:
+      name: aur-publish
+      deployment: false
     timeout-minutes: 15
     permissions:
       contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      pull-request-operation: ${{ steps.pr.outputs.pull-request-operation }}
+      pull-request-url: ${{ steps.pr.outputs.pull-request-url }}
     steps:
       - name: Prepare Arch Linux
-        run: pacman -Syu --noconfirm --needed git github-cli openssh
+        run: pacman -Syu --noconfirm --needed git openssh
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -109,45 +129,70 @@ jobs:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           NAMES: ${{ steps.packages.outputs.names }}
         run: |
+          set -u
+          : "${AUR_SSH_PRIVATE_KEY:?AUR_SSH_PRIVATE_KEY secret is not set}"
           umask 077
           key="$RUNNER_TEMP/aur-key"
-          trap 'rm -f "$key"' EXIT
+          trap 'rm -f -- "$key"' EXIT
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$key"
-          export GIT_SSH_COMMAND="ssh -F /dev/null -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/.config/aur-known-hosts"
+          printf -v GIT_SSH_COMMAND \
+            'ssh -F /dev/null -i %q -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=%q' \
+            "$key" "$GITHUB_WORKSPACE/.config/aur-known-hosts"
+          export GIT_SSH_COMMAND
+          read -ra names <<< "$NAMES"
           failed=0
-          for name in $NAMES; do
+          for name in "${names[@]}"; do
             bash scripts/publish.sh "$name" || failed=1
           done
           exit "$failed"
       # Save tested updates even when publishing another package failed.
-      # main requires signed commits, so commit through the GitHub API on a
-      # temporary branch and fast-forward main only if it has not moved.
-      - name: Create a temporary branch
-        id: branch
-        if: ${{ !cancelled() && steps.packages.outcome == 'success' && steps.packages.outputs.files != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f "ref=refs/heads/aur-update/$GITHUB_RUN_ID" -f "sha=$GITHUB_SHA" > /dev/null
-      - name: Commit updated packages
-        if: ${{ !cancelled() && steps.branch.outcome == 'success' }}
-        id: commit
-        uses: suzuki-shunsuke/commit-action@5eaa5ecce3ffe93d09a85b946dc5136e3713b1b7 # v1.1.0
+      # main requires signed commits and a pull request review, so open or
+      # update an automerge PR instead of pushing to main directly.
+      - name: Create PR
+        id: pr
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' && steps.packages.outputs.changed == 'true' }}
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
-          branch: aur-update/${{ github.run_id }}
-          commit_message: 'chore: update AUR packages [skip ci]'
-          files: ${{ steps.packages.outputs.files }}
-      - name: Fast-forward main
-        if: ${{ !cancelled() && steps.commit.outcome == 'success' && steps.commit.outputs.pushed == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT_SHA: ${{ steps.commit.outputs.sha }}
-        run: |
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" \
-            -f "sha=$COMMIT_SHA" -F force=false > /dev/null
-      - name: Delete the temporary branch
-        if: always() && steps.branch.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/aur-update/$GITHUB_RUN_ID" || true
+          token: ${{ github.token }}
+          base: main
+          branch: aur-update/main
+          delete-branch: true
+          sign-commits: true
+          add-paths: packages
+          commit-message: "chore: update AUR packages [skip ci]"
+          title: "chore: update AUR packages [skip ci]"
+          body: >-
+            Automated updates by [${{ github.workflow }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) workflow.
+          labels: |-
+            automerge
+          assignees: ${{ github.repository_owner }}
+
+  approve:
+    name: Approve
+    permissions:
+      pull-requests: write
+    needs:
+      - release
+    if: >-
+      !cancelled() &&
+      (needs.release.result == 'success' || needs.release.result == 'failure') &&
+      needs.release.outputs.pull-request-url != '' &&
+      needs.release.outputs.pull-request-operation != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: approve
+      deployment: false
+    steps:
+      - id: auth
+        name: Auth
+        uses: liblaf/actions/auth@86becac5da25d23d4ab1b441331020774cac0645 # v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+      - name: Approve
+        uses: liblaf/actions/approve@86becac5da25d23d4ab1b441331020774cac0645 # v3
+        with:
+          approve-token: ${{ steps.auth.outputs.token }}
+          pull: ${{ needs.release.outputs.pull-request-url }}
+          reviewer: ${{ steps.auth.outputs.committer-name }}

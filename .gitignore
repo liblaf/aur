@@ -3,9 +3,9 @@ __pycache__/
 packages/*/src/
 packages/*/pkg/
 packages/*/*.pkg.tar*
+packages/*/*.part
 packages/*/*.log
 packages/*/*.tar.*
 packages/*/*.deb
 packages/*/*.bin
-packages/*/*.ico
-packages/*/*.png
+packages/faceform-wrap/faceform-wrap*.ico

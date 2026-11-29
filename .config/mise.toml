@@ -6,22 +6,45 @@ shellcheck = "latest"
 
 [tasks.update]
 description = "Check upstream and update PKGBUILD/.SRCINFO (all packages by default)"
-usage = 'arg "[package]" var=#true'
-run = 'python3 scripts/update.py ${usage_package:-}'
+run = "python3 scripts/update.py"
 
 [tasks.srcinfo]
 description = "Regenerate .SRCINFO for every package"
-run = 'for dir in packages/*/; do (cd "$dir" && makepkg --printsrcinfo > .SRCINFO); done'
+shell = "bash -c"
+run = '''
+set -euo pipefail
+for dir in packages/*/; do
+  (
+    cd "$dir"
+    tmp=$(mktemp .SRCINFO.XXXXXX)
+    trap 'rm -f -- "$tmp"' EXIT
+    makepkg --printsrcinfo > "$tmp"
+    chmod 0644 "$tmp"
+    mv "$tmp" .SRCINFO
+  )
+done
+'''
 
 [tasks.lint]
 description = "Lint recipes, scripts, and workflows"
+shell = "bash -c"
 run = '''
-set -e
+set -euo pipefail
+has_namcap=false
+if command -v namcap > /dev/null; then
+  has_namcap=true
+else
+  echo "warning: namcap not installed; skipping PKGBUILD namcap checks (run mise run build to check in Docker)" >&2
+fi
 for dir in packages/*/; do
   (cd "$dir" && makepkg --printsrcinfo | diff -u .SRCINFO -)
-  if command -v namcap > /dev/null; then namcap "$dir/PKGBUILD"; fi
+  if [[ $has_namcap == true ]]; then
+    out=$(namcap "${dir}PKGBUILD")
+    [[ -n $out ]] && printf '%s\n' "$out"
+    if grep -F ' E: ' <<< "$out"; then exit 1; fi
+  fi
 done
-shellcheck --shell=bash --exclude=SC2034,SC2154 packages/*/PKGBUILD
+shellcheck packages/*/PKGBUILD
 shellcheck scripts/*.sh
 actionlint
 python3 -m unittest discover -s tests
@@ -31,22 +54,45 @@ python3 -m unittest discover -s tests
 description = "Build and smoke-test a package in a disposable Arch Linux container"
 usage = 'arg "<package>"'
 run = '''
+set -eu
 sources="${XDG_CACHE_HOME:-$HOME/.cache}/aur-sources"
 mkdir -p "$sources"
-docker run --rm -v "$PWD:/repo:ro" -v "$sources:/sources" -w /repo -e PACKAGE="${usage_package:?}" \
+docker run --rm -v "$PWD:/repo:ro" -v "$sources:/sources" -w /repo \
+  -e PACKAGE="${usage_package:?}" \
+  -e HOST_UID="$(id -u)" \
+  -e HOST_GID="$(id -g)" \
   archlinux:base-devel bash -euo pipefail -c '
-  pacman -Syu --noconfirm --needed namcap >/dev/null
-  useradd --create-home builder
+  if [[ ! $PACKAGE =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ || ! -d "/repo/packages/$PACKAGE" ]]; then
+    echo "$PACKAGE: invalid package name" >&2
+    exit 1
+  fi
+  pacman -Syu --noconfirm --needed git namcap >/dev/null
+  groupadd --non-unique --gid "$HOST_GID" builder
+  useradd --non-unique --uid "$HOST_UID" --gid "$HOST_GID" --create-home builder
   echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
-  install -d -o builder /home/builder/out && chown builder /sources
-  cp -r "packages/$PACKAGE" /home/builder/recipe && chown -R builder: /home/builder/recipe
+  chmod 0440 /etc/sudoers.d/builder
+  install -d -o builder -g builder /home/builder/out /home/builder/recipe
+  git config --global --add safe.directory /repo
+  files=()
+  while IFS= read -r -d "" file; do
+    [[ -f "/repo/packages/$PACKAGE/$file" || -L "/repo/packages/$PACKAGE/$file" ]] && files+=("$file")
+  done < <(git -C "/repo/packages/$PACKAGE" ls-files -z --cached --others --exclude-standard -- .)
+  wait "$!"
+  if [[ -z ${files+x} ]]; then
+    echo "$PACKAGE: no recipe files found" >&2
+    exit 1
+  fi
+  (cd "/repo/packages/$PACKAGE" && cp -a --parents -t /home/builder/recipe -- "${files[@]}")
+  chown -R builder:builder /home/builder/recipe
   cd /home/builder/recipe
+  namcap PKGBUILD | tee /tmp/namcap-pkgbuild.log
+  if grep -F " E: " /tmp/namcap-pkgbuild.log; then exit 1; fi
   sudo -u builder env SRCDEST=/sources PKGDEST=/home/builder/out makepkg --syncdeps --noconfirm --cleanbuild
   cd /repo
   pacman -U --noconfirm /home/builder/out/*.pkg.tar.zst
-  # pydepends misreads bundled interpreters (Faceform Wrap ships Python 3.8).
+  # pydepends misreads bundled interpreters (Faceform Wrap ships bundled Python).
   namcap -e pydepends /home/builder/out/*.pkg.tar.zst | tee /tmp/namcap.log
-  if grep " E: " /tmp/namcap.log; then exit 1; fi
+  if grep -F " E: " /tmp/namcap.log; then exit 1; fi
   bash scripts/smoke.sh "$PACKAGE"
 '
 '''
