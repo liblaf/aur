@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         package: [faceform-wrap, manggo, mihomo-smart-bin]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     container: archlinux:base-devel@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
     timeout-minutes: 60
     env:
@@ -94,7 +94,7 @@ jobs:
       github.repository == 'liblaf/aur' &&
       github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     container: archlinux:base@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7
     environment:
       name: aur-publish
@@ -178,7 +178,7 @@ jobs:
       (needs.release.result == 'success' || needs.release.result == 'failure') &&
       needs.release.outputs.pull-request-url != '' &&
       needs.release.outputs.pull-request-operation != 'closed'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment:
       name: approve
