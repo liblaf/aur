@@ -141,30 +141,24 @@ def mihomo_smart_bin(current: dict[str, str]) -> dict[str, str]:
         digest_match = re.fullmatch(r"sha256:([0-9a-f]{64})", digest)
         if not digest_match:
             raise RuntimeError(f"unexpected Model-large.bin digest: {digest!r}")
-        source_match = re.search(
-            r"^source=\(([^)]*)\)", current["__text__"], re.MULTILINE
+        # Let makepkg expand the arrays, including variables and quoted filenames.
+        info = run(
+            "makepkg", "--printsrcinfo", cwd=ROOT / "packages" / "mihomo-smart-bin"
         )
-        if not source_match:
-            raise RuntimeError("mihomo-smart-bin PKGBUILD has no source array")
-        sources = re.sub(r"#.*$", "", source_match[1], flags=re.MULTILINE).split()
-        sums_match = re.search(
-            r"^sha256sums=\(([^)]*)\)", current["__text__"], re.MULTILINE
-        )
-        if not sums_match:
-            raise RuntimeError("mihomo-smart-bin PKGBUILD has no sha256sums array")
-        sums = re.sub(r"#.*$", "", sums_match[1], flags=re.MULTILINE).split()
+        sources = re.findall(r"^\tsource = (.+)$", info, re.MULTILINE)
+        sums = re.findall(r"^\tsha256sums = (.+)$", info, re.MULTILINE)
         if len(sources) != len(sums):
             raise RuntimeError("mihomo-smart-bin source and sha256sums lengths differ")
-        model_indexes = [
-            index
-            for index, entry in enumerate(sources)
-            if "Model-large" in entry.strip("'\"")
+        model_sums = [
+            checksum
+            for source, checksum in zip(sources, sums)
+            if source.rsplit("/", 1)[-1] == "Model-large.bin"
         ]
-        if len(model_indexes) != 1:
+        if len(model_sums) != 1:
             raise RuntimeError(
-                "expected one Model-large entry in mihomo-smart-bin source array"
+                "expected one Model-large.bin source in mihomo-smart-bin"
             )
-        model_sum = sums[model_indexes[0]].strip("'\"")
+        model_sum = model_sums[0]
         if not re.fullmatch(r"[0-9a-f]{64}", model_sum):
             raise RuntimeError(
                 f"unexpected Model-large sha256sum in PKGBUILD: {model_sum!r}"
@@ -197,7 +191,7 @@ def mihomo_smart_bin(current: dict[str, str]) -> dict[str, str]:
             str(repo),
             "fetch",
             "--quiet",
-            "--filter=blob:none",
+            "--filter=tree:0",
             "--no-tags",
             "https://github.com/vernesong/mihomo.git",
             "refs/tags/Prerelease-Alpha:refs/tags/upstream",
@@ -256,7 +250,7 @@ def update(name: str) -> bool:
     original = recipe.read_text()
     original_srcinfo = srcinfo.read_text() if srcinfo.exists() else None
     current = parse_assignments(original)
-    changes = CHECKS[name](current | {"__text__": original})
+    changes = CHECKS[name](current)
     changes = {
         key: value for key, value in changes.items() if current.get(key) != value
     }
@@ -281,8 +275,8 @@ def update(name: str) -> bool:
         )
         if count != 1:
             raise RuntimeError(f"{name}: PKGBUILD has no {key} assignment")
-    recipe.write_text(text)
     try:
+        recipe.write_text(text)
         with tempfile.TemporaryDirectory() as sources:
             subprocess.run(
                 ["updpkgsums"],

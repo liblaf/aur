@@ -193,141 +193,79 @@ class FaceformWrapReleaseTests(TestCase):
 
 
 class MihomoSmartBinReleaseTests(TestCase):
-    SAMPLE_PKGBUILD = (
-        "pkgname=mihomo-smart-bin\n"
-        "pkgver=1.19.35.alpha.smart.r4870.g1348c4d\n"
-        "pkgrel=2\n"
-        "_commit=1348c4d\n"
-        "source=(\n"
-        '  "mihomo-${_commit}.pkg.tar.zst::https://example.com/mihomo.pkg.tar.zst"\n'
-        '  "Model-large-${pkgver}-${pkgrel}.bin::https://example.com/Model-large.bin"\n'
-        ")\n"
-        "sha256sums=('" + "a" * 64 + "'\n"
-        "            # model checksum\n"
-        "            '" + "b" * 64 + "')\n"
-    )
+    CURRENT = {
+        "pkgver": "1.19.35.alpha.smart.r4870.g1348c4d",
+        "pkgrel": "2",
+        "_commit": "1348c4d",
+    }
+    BINARY = "mihomo-1348c4d.pkg.tar.zst::https://example.com/mihomo.pkg.tar.zst"
+    MODEL = "Model-large-1.0-2.bin::https://example.com/Model-large.bin"
 
-    def current(self, text: str | None = None):
-        return {
-            "pkgver": "1.19.35.alpha.smart.r4870.g1348c4d",
-            "pkgrel": "2",
-            "_commit": "1348c4d",
-            "__text__": self.SAMPLE_PKGBUILD if text is None else text,
-        }
+    def check_model(
+        self,
+        digest="sha256:" + "b" * 64,
+        *,
+        sources=(BINARY, MODEL),
+        sums=("a" * 64, "b" * 64),
+    ):
+        responses = [
+            {
+                "assets": [
+                    {"name": "mihomo-linux-amd64-v3-alpha-smart-1348c4d.pkg.tar.zst"}
+                ]
+            },
+            {"assets": [{"name": "Model-large.bin", "digest": digest}]},
+        ]
+        info = "\n".join(
+            [
+                "pkgbase = mihomo-smart-bin",
+                *(f"\tsource = {source}" for source in sources),
+                *(f"\tsha256sums = {checksum}" for checksum in sums),
+            ]
+        )
+        with (
+            patch.object(update, "get_json", side_effect=responses),
+            patch.object(update, "run", return_value=info) as run,
+        ):
+            result = update.mihomo_smart_bin(self.CURRENT)
+        run.assert_called_once_with(
+            "makepkg",
+            "--printsrcinfo",
+            cwd=update.ROOT / "packages" / "mihomo-smart-bin",
+        )
+        return result
 
     def test_same_commit_and_same_model_digest_returns_empty(self):
-        responses = [
-            {
-                "assets": [
-                    {"name": "mihomo-linux-amd64-v3-alpha-smart-1348c4d.pkg.tar.zst"}
-                ]
-            },
-            {"assets": [{"name": "Model-large.bin", "digest": "sha256:" + "b" * 64}]},
-        ]
-        with patch.object(update, "get_json", side_effect=responses):
-            self.assertEqual(update.mihomo_smart_bin(self.current()), {})
+        self.assertEqual(self.check_model(), {})
 
     def test_same_commit_and_new_model_digest_bumps_pkgrel(self):
-        responses = [
-            {
-                "assets": [
-                    {"name": "mihomo-linux-amd64-v3-alpha-smart-1348c4d.pkg.tar.zst"}
-                ]
-            },
-            {"assets": [{"name": "Model-large.bin", "digest": "sha256:" + "c" * 64}]},
-        ]
-        with patch.object(update, "get_json", side_effect=responses):
-            self.assertEqual(update.mihomo_smart_bin(self.current()), {"pkgrel": "3"})
+        self.assertEqual(self.check_model("sha256:" + "c" * 64), {"pkgrel": "3"})
 
     def test_model_index_tracks_source_entry_position(self):
-        reordered = (
-            "pkgname=mihomo-smart-bin\n"
-            "pkgver=1.19.35.alpha.smart.r4870.g1348c4d\n"
-            "pkgrel=2\n"
-            "_commit=1348c4d\n"
-            "source=(\n"
-            '  "Model-large-${pkgver}-${pkgrel}.bin::https://example.com/Model-large.bin"\n'
-            '  "mihomo-${_commit}.pkg.tar.zst::https://example.com/mihomo.pkg.tar.zst"\n'
-            ")\n"
-            "sha256sums=('" + "b" * 64 + "' '" + "a" * 64 + "')\n"
+        self.assertEqual(
+            self.check_model(
+                sources=(self.MODEL, self.BINARY), sums=("b" * 64, "a" * 64)
+            ),
+            {},
         )
-        responses = [
-            {
-                "assets": [
-                    {"name": "mihomo-linux-amd64-v3-alpha-smart-1348c4d.pkg.tar.zst"}
-                ]
-            },
-            {"assets": [{"name": "Model-large.bin", "digest": "sha256:" + "b" * 64}]},
-        ]
-        with patch.object(update, "get_json", side_effect=responses):
-            self.assertEqual(update.mihomo_smart_bin(self.current(reordered)), {})
 
     def test_invalid_source_or_checksum_array_fails_fast(self):
-        cases = [
-            (
-                "length mismatch",
-                "source=('Model-large.bin')\nsha256sums=('"
-                + "a" * 64
-                + "' '"
-                + "b" * 64
-                + "')\n",
-                r"lengths differ",
-            ),
-            (
-                "missing model source",
-                "source=('a.bin' 'b.bin')\nsha256sums=('"
-                + "a" * 64
-                + "' '"
-                + "b" * 64
-                + "')\n",
-                r"expected one Model-large entry",
-            ),
-            (
-                "SKIP checksum",
-                "source=('a.bin' 'Model-large.bin')\nsha256sums=('"
-                + "a" * 64
-                + "' 'SKIP')\n",
-                r"unexpected Model-large sha256sum",
-            ),
-        ]
-        for label, text, pattern in cases:
-            with self.subTest(label=label):
-                responses = [
-                    {
-                        "assets": [
-                            {
-                                "name": "mihomo-linux-amd64-v3-alpha-smart-1348c4d.pkg.tar.zst"
-                            }
-                        ]
-                    },
-                    {
-                        "assets": [
-                            {"name": "Model-large.bin", "digest": "sha256:" + "b" * 64}
-                        ]
-                    },
-                ]
-                with patch.object(update, "get_json", side_effect=responses):
-                    with self.assertRaisesRegex(RuntimeError, pattern):
-                        update.mihomo_smart_bin(self.current(text))
+        with self.assertRaisesRegex(RuntimeError, "lengths differ"):
+            self.check_model(sources=(self.MODEL,))
+        with self.assertRaisesRegex(RuntimeError, "expected one Model-large"):
+            self.check_model(sources=(self.BINARY, "Model-large.bin.sig"))
+        with self.assertRaisesRegex(RuntimeError, "expected one Model-large"):
+            self.check_model(sources=(self.MODEL, self.MODEL))
+        with self.assertRaisesRegex(RuntimeError, "unexpected Model-large sha256sum"):
+            self.check_model(sums=("a" * 64, "SKIP"))
 
     def test_invalid_model_digest_fails(self):
         for digest in (None, "", "sha512:" + "c" * 128, "sha256:nothex"):
             with self.subTest(digest=digest):
-                responses = [
-                    {
-                        "assets": [
-                            {
-                                "name": "mihomo-linux-amd64-v3-alpha-smart-1348c4d.pkg.tar.zst"
-                            }
-                        ]
-                    },
-                    {"assets": [{"name": "Model-large.bin", "digest": digest}]},
-                ]
-                with patch.object(update, "get_json", side_effect=responses):
-                    with self.assertRaisesRegex(
-                        RuntimeError, r"unexpected Model-large\.bin digest"
-                    ):
-                        update.mihomo_smart_bin(self.current())
+                with self.assertRaisesRegex(
+                    RuntimeError, r"unexpected Model-large\.bin digest"
+                ):
+                    self.check_model(digest)
 
     def test_new_commit_builds_ordered_pkgver(self):
         responses = [
@@ -355,7 +293,7 @@ class MihomoSmartBinReleaseTests(TestCase):
             patch.object(update, "run", side_effect=fake_run),
         ):
             self.assertEqual(
-                update.mihomo_smart_bin(self.current()),
+                update.mihomo_smart_bin(self.CURRENT),
                 {
                     "pkgver": "1.19.36.alpha.smart.r4871.gabcdef1",
                     "_commit": "abcdef1",
