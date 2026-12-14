@@ -91,6 +91,8 @@ case "${name}" in
   manggo)
     check_launcher manggo
     check_license "${name}"
+    as_user test /usr/bin/manggo -ef /usr/lib/manggo/manggo
+    grep -Fxq 'Exec=/usr/bin/manggo' /usr/share/applications/manggo.desktop
     output=$(as_user manggo --version)
     echo "${output}"
     [[ ${output} == *"Manggo ${pkgver}"* ]]

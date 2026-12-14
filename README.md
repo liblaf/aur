@@ -6,9 +6,9 @@
 
 </div>
 
-AUR packages maintained by `liblaf`. Every day, GitHub Actions checks each
-upstream for a new release, updates the `PKGBUILD`, builds it in a clean Arch
-Linux container, smoke-tests the installed package, and publishes it to the AUR.
+AUR packages maintained by `liblaf`. GitHub Actions checks for updates and
+publishes `faceform-wrap` and `mihomo-smart-bin` daily. The maintainers publish
+`manggo` manually.
 
 | Package                                                                 | Description                                              | Architectures      |
 | ----------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
@@ -47,16 +47,17 @@ Manggo's command is `manggo`.
 
 ## Workflow
 
-Each package builds in its own job. Scheduled and manual runs check upstream
-first; pushes and pull requests build recipes as committed, except
+Each package in the workflow matrix builds in a clean Arch Linux container
+and gets a smoke test after installation. Scheduled and manual runs check
+upstream first. Pushes and pull requests build recipes as committed, except
 `mihomo-smart-bin`, which always refreshes against its rolling `Prerelease-Alpha`
 tag. On `main`, every package that builds and passes its tests is pushed to the
 AUR. Updated recipes are then opened as an automerge pull request back to this
 repository and approved by the `approve` job. One failing package does not block
 the others.
 
-To pause all automation (upstream checks, builds, AUR publishing, and
-update pull requests), disable the workflow; enable it to resume:
+To pause upstream checks, builds, AUR publishing, and update pull requests,
+disable the workflow. Re-enable it to resume.
 
 ```bash
 gh workflow disable aur.yml --repo liblaf/aur
@@ -64,8 +65,8 @@ gh workflow enable aur.yml --repo liblaf/aur
 ```
 
 While it is disabled, nothing runs, including builds for pushes and pull
-requests. After re-enabling, the next run on `main` publishes any changes made
-in the meantime.
+requests. After re-enabling, the next run on `main` publishes pending changes
+to packages in the matrix.
 
 Publishing uses the `AUR_SSH_PRIVATE_KEY` secret in the `aur-publish`
 environment. The matching public key is
@@ -84,6 +85,9 @@ mise run lint                 # .SRCINFO, namcap, ShellCheck, actionlint, tests
 mise run build <package>      # clean build, namcap, install, smoke test
 mise run publish              # trigger the GitHub workflow
 ```
+
+For Manggo, `mise run update manggo` and `mise run build manggo` work locally.
+`mise run publish` excludes it.
 
 To change a recipe by hand, edit `PKGBUILD`, bump `pkgrel` if users need
 to rebuild, run `mise run srcinfo`, and open a pull request with signed commits
