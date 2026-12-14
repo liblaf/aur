@@ -1,0 +1,2 @@
+# autofix.ci rejects the entire patch if it includes a GitHub workflow.
+/.github/

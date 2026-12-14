@@ -6,9 +6,8 @@
 
 </div>
 
-AUR packages maintained by `liblaf`. Every day, GitHub Actions checks each
-upstream for a new release, updates the `PKGBUILD`, builds it in a clean Arch
-Linux container, smoke-tests the installed package, and publishes it to the AUR.
+AUR packages maintained by `liblaf`. GitHub Actions checks for updates and
+publishes `faceform-wrap` and `mihomo-smart-bin` daily.
 
 | Package                                                                 | Description                                              | Architectures      |
 | ----------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
@@ -34,7 +33,9 @@ Wrap provides `Wrap.sh` and `WrapCmd.sh` on `PATH`; its desktop entry uses `Wrap
   sources licensed under [0BSD](https://wiki.archlinux.org/title/AUR_submission_guidelines).
 - `scripts/update.py`: finds the latest upstream release, then rewrites
   `pkgver` (and any release-specific variables), checksums, and `.SRCINFO`.
-- `scripts/smoke.sh`: quick checks for an installed package.
+- `scripts/build.sh`: the same lint, build, install and smoke-test steps for
+  local Docker builds and GitHub Actions. It calls `scripts/smoke.sh` to check
+  the installed package as an unprivileged user.
 - `scripts/stage-package.sh` and `scripts/apply-packages.sh`: stage tested
   recipes from build jobs and apply complete artifacts in the release job.
 - `scripts/publish.sh`: pushes a package to the AUR if it differs. It refuses
@@ -45,25 +46,26 @@ Wrap provides `Wrap.sh` and `WrapCmd.sh` on `PATH`; its desktop entry uses `Wrap
 
 ## Workflow
 
-Each package builds in its own job. Scheduled and manual runs check upstream
-first; pushes and pull requests build recipes as committed, except
+Each package in the workflow matrix builds in a clean Arch Linux container
+and gets a smoke test after installation. Scheduled and manual runs check
+upstream first. Pushes and pull requests build recipes as committed, except
 `mihomo-smart-bin`, which always refreshes against its rolling `Prerelease-Alpha`
 tag. On `main`, every package that builds and passes its tests is pushed to the
 AUR. Updated recipes are then opened as an automerge pull request back to this
 repository and approved by the `approve` job. One failing package does not block
 the others.
 
-To pause all automation (upstream checks, builds, AUR publishing, and
-update pull requests), disable the workflow; enable it to resume:
+To pause upstream checks, builds, AUR publishing, and update pull requests,
+disable the workflow. Re-enable it to resume.
 
 ```bash
 gh workflow disable aur.yml --repo liblaf/aur
 gh workflow enable aur.yml --repo liblaf/aur
 ```
 
-While it is disabled, nothing runs, including builds for pushes and pull
-requests. After re-enabling, the next run on `main` publishes any changes made
-in the meantime.
+Disabling the AUR workflow also pauses package builds for pushes and pull
+requests. After re-enabling, the next run on `main` publishes pending changes
+to packages in the matrix.
 
 Publishing uses the `AUR_SSH_PRIVATE_KEY` secret in the `aur-publish`
 environment. The matching public key is
@@ -74,7 +76,9 @@ the `approve` environment.
 ## Local tasks
 
 Tasks are defined in [`.config/mise.toml`](.config/mise.toml). Updates and lint
-need Arch Linux (`pacman-contrib`, and optionally `namcap`); builds run in Docker.
+need Arch Linux with `pacman-contrib` and optionally `namcap`. Docker builds
+mount the checkout read-only and cache downloads in
+`${XDG_CACHE_HOME:-$HOME/.cache}/aur-sources`.
 
 ```bash
 mise run update [package]...  # check upstream and update recipes

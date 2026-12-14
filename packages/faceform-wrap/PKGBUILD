@@ -53,41 +53,32 @@ sha256sums=('bc17d2c473a4c9078c096c6b090ac757c9ae9cb5f1a3dfa861b9f8e74aa400b6'
 
 prepare() {
   local bundle="Faceform_Wrap_${pkgver}_Linux"
-  local file rpath entry kept rel binary
+  local file rpath entry kept rel
   local -a entries
-  # Replace vendor build-machine library paths with $ORIGIN-relative paths to bundled libs.
+  # Use DT_RPATH so the executables also find the dependencies of bundled libraries.
+  # shellcheck disable=SC2016
+  patchelf --force-rpath --set-rpath '$ORIGIN/lib' "${bundle}"/{Wrap,WrapCmd,WrapServer}
+
+  # Drop build-machine paths, preserving the vendor's relative library paths.
   while IFS= read -r -d '' file; do
-    case "${file}" in
-      "${bundle}/Wrap" | "${bundle}/WrapCmd" | "${bundle}/WrapServer") continue ;;
-    esac
     [[ "$(od -An -tx1 -N4 "${file}")" == ' 7f 45 4c 46' ]] || continue
     rpath=$(patchelf --print-rpath "${file}")
-    [[ -n "${rpath}" ]] || continue
+    [[ -n ${rpath} ]] || continue
     kept=
     IFS=: read -r -a entries <<< "${rpath}"
     for entry in "${entries[@]}"; do
       # shellcheck disable=SC2016
-      [[ "${entry}" == '$ORIGIN'* || "${entry}" == '${ORIGIN}'* ]] && kept+="${kept:+:}${entry}"
+      [[ ${entry} == '$ORIGIN'* || ${entry} == '${ORIGIN}'* ]] && kept+="${kept:+:}${entry}"
     done
-    [[ "${kept}" != "${rpath}" ]] || continue
-    if [[ -z "${kept}" ]]; then
+    [[ ${kept} != "${rpath}" ]] || continue
+    if [[ -z ${kept} ]]; then
       rel=$(realpath --relative-to="$(dirname "${file}")" "${bundle}/lib")
-      if [[ "${rel}" == '.' ]]; then
-        # shellcheck disable=SC2016
-        kept='$ORIGIN'
-      else
-        kept="\$ORIGIN/${rel}"
-      fi
+      kept="\$ORIGIN/${rel}"
+      kept=${kept%/.}
     fi
-    # Use DT_RPATH so executables' $ORIGIN/lib also applies to bundled libraries' dependencies.
     patchelf --force-rpath --set-rpath "${kept}" "${file}"
-  done < <(find "${bundle}" -type f -print0)
-
-  # Ensure top-level executables always use DT_RPATH even if upstream drops vendor paths.
-  for binary in Wrap WrapCmd WrapServer; do
-    # shellcheck disable=SC2016
-    patchelf --force-rpath --set-rpath '$ORIGIN/lib' "${bundle}/${binary}"
-  done
+  done < <(find "${bundle}" -type f \( -perm /111 -o -name '*.so*' \) -print0)
+  wait "$!"
 }
 
 build() {
@@ -104,19 +95,16 @@ package() {
   rm "${pkgdir}/usr/lib/${pkgname}/lib/libwayland-"{client.so.0,cursor.so.0,egl.so.1}
   chmod -R u=rwX,go=rX "${pkgdir}/usr/lib/${pkgname}"
 
-  # Replace the vendor launchers, keeping their documented names. The embedded
-  # Python needs PYTHONHOME; the binaries already find bundled libraries through
-  # their $ORIGIN RPATH, so LD_LIBRARY_PATH (which leaked into child processes
-  # and included the working directory) is not set.
+  # Keep the upstream commands and set only the embedded Python's home.
+  # RPATH handles private libraries without leaking LD_LIBRARY_PATH to children.
+  install -d "${pkgdir}/usr/bin"
   local binary
   for binary in Wrap WrapCmd; do
     printf '#!/bin/sh\nexport PYTHONHOME=/usr/lib/%s\nexec /usr/lib/%s/%s "$@"\n' \
       "${pkgname}" "${pkgname}" "${binary}" > "${pkgdir}/usr/lib/${pkgname}/${binary}.sh"
     chmod 755 "${pkgdir}/usr/lib/${pkgname}/${binary}.sh"
+    ln -s "/usr/lib/${pkgname}/${binary}.sh" "${pkgdir}/usr/bin/"
   done
-  install -d "${pkgdir}/usr/bin"
-  ln -s "/usr/lib/${pkgname}/Wrap.sh" "${pkgdir}/usr/bin/Wrap.sh"
-  ln -s "/usr/lib/${pkgname}/WrapCmd.sh" "${pkgdir}/usr/bin/WrapCmd.sh"
 
   install -Dm644 "${pkgname}.desktop" -t "${pkgdir}/usr/share/applications"
   install -Dm644 "${pkgname}.png" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/${pkgname}.png"

@@ -29,7 +29,7 @@ check_license() {
 }
 
 no_missing_libraries() {
-  local lib_path='' file output checked=0
+  local lib_path='' file headers output checked=0
   local -a files
   if [[ ${1:-} == '--library-path' ]]; then
     lib_path=${2:?missing library path}
@@ -39,7 +39,8 @@ no_missing_libraries() {
   wait "$!"
   for file in "${files[@]}"; do
     [[ $(od -An -tx1 -N4 "${file}") == ' 7f 45 4c 46' ]] || continue
-    readelf -l "${file}" 2> /dev/null | grep -q 'DYNAMIC' || continue
+    headers=$(readelf --program-headers "${file}")
+    [[ $headers == *DYNAMIC* ]] || continue
     checked=$((checked + 1))
     if [[ -n $lib_path ]]; then
       output=$(as_user ld.so --library-path "${lib_path}" --list "${file}")
@@ -84,7 +85,7 @@ case "${name}" in
     [[ ${output} != *"Could not find platform"* ]]
     # Executables and Python stdlib extensions must resolve bundled libs via RPATH.
     no_missing_libraries /usr/lib/faceform-wrap/{Wrap,WrapCmd,WrapServer}
-    no_missing_libraries /usr/lib/faceform-wrap/lib/python3.12/lib-dynload
+    no_missing_libraries /usr/lib/faceform-wrap/lib/python*/lib-dynload
     # Plugins inherit the executables' $ORIGIN/lib DT_RPATH at runtime.
     no_missing_libraries --library-path /usr/lib/faceform-wrap/lib /usr/lib/faceform-wrap/plugins
     ;;
