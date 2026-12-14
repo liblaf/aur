@@ -62,38 +62,12 @@ docker run --rm -v "$PWD:/repo:ro" -v "$sources:/sources" -w /repo \
   -e HOST_UID="$(id -u)" \
   -e HOST_GID="$(id -g)" \
   archlinux:base-devel bash -euo pipefail -c '
-  if [[ ! $PACKAGE =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ || ! -d "/repo/packages/$PACKAGE" ]]; then
-    echo "$PACKAGE: invalid package name" >&2
-    exit 1
-  fi
-  pacman -Syu --noconfirm --needed git namcap >/dev/null
+  pacman -Syu --noconfirm --needed namcap shellcheck >/dev/null
   groupadd --non-unique --gid "$HOST_GID" builder
   useradd --non-unique --uid "$HOST_UID" --gid "$HOST_GID" --create-home builder
   echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
   chmod 0440 /etc/sudoers.d/builder
-  install -d -o builder -g builder /home/builder/out /home/builder/recipe
-  git config --global --add safe.directory /repo
-  files=()
-  while IFS= read -r -d "" file; do
-    [[ -f "/repo/packages/$PACKAGE/$file" || -L "/repo/packages/$PACKAGE/$file" ]] && files+=("$file")
-  done < <(git -C "/repo/packages/$PACKAGE" ls-files -z --cached --others --exclude-standard -- .)
-  wait "$!"
-  if [[ -z ${files+x} ]]; then
-    echo "$PACKAGE: no recipe files found" >&2
-    exit 1
-  fi
-  (cd "/repo/packages/$PACKAGE" && cp -a --parents -t /home/builder/recipe -- "${files[@]}")
-  chown -R builder:builder /home/builder/recipe
-  cd /home/builder/recipe
-  namcap PKGBUILD | tee /tmp/namcap-pkgbuild.log
-  if grep -F " E: " /tmp/namcap-pkgbuild.log; then exit 1; fi
-  sudo -u builder env SRCDEST=/sources PKGDEST=/home/builder/out makepkg --syncdeps --noconfirm --cleanbuild
-  cd /repo
-  pacman -U --noconfirm /home/builder/out/*.pkg.tar.zst
-  # pydepends misreads bundled interpreters (Faceform Wrap ships bundled Python).
-  namcap -e pydepends /home/builder/out/*.pkg.tar.zst | tee /tmp/namcap.log
-  if grep -F " E: " /tmp/namcap.log; then exit 1; fi
-  bash scripts/smoke.sh "$PACKAGE"
+  sudo -u builder env SRCDEST=/sources bash scripts/build.sh "$PACKAGE"
 '
 '''
 

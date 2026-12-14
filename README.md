@@ -36,7 +36,9 @@ Manggo's command is `manggo`.
   sources licensed under [0BSD](https://wiki.archlinux.org/title/AUR_submission_guidelines).
 - `scripts/update.py`: finds the latest upstream release, then rewrites
   `pkgver` (and any release-specific variables), checksums, and `.SRCINFO`.
-- `scripts/smoke.sh`: quick checks for an installed package.
+- `scripts/build.sh`: the same lint, build, install and smoke-test steps for
+  local Docker builds and GitHub Actions. It calls `scripts/smoke.sh` to check
+  the installed package as an unprivileged user.
 - `scripts/stage-package.sh` and `scripts/apply-packages.sh`: stage tested
   recipes from build jobs and apply complete artifacts in the release job.
 - `scripts/publish.sh`: pushes a package to the AUR if it differs. It refuses
@@ -64,7 +66,7 @@ gh workflow disable aur.yml --repo liblaf/aur
 gh workflow enable aur.yml --repo liblaf/aur
 ```
 
-While it is disabled, nothing runs, including builds for pushes and pull
+Disabling the AUR workflow also pauses package builds for pushes and pull
 requests. After re-enabling, the next run on `main` publishes pending changes
 to packages in the matrix.
 
@@ -77,7 +79,9 @@ the `approve` environment.
 ## Local tasks
 
 Tasks are defined in [`.config/mise.toml`](.config/mise.toml). Updates and lint
-need Arch Linux (`pacman-contrib`, and optionally `namcap`); builds run in Docker.
+need Arch Linux with `pacman-contrib` and optionally `namcap`. Docker builds
+mount the checkout read-only and cache downloads in
+`${XDG_CACHE_HOME:-$HOME/.cache}/aur-sources`.
 
 ```bash
 mise run update [package]...  # check upstream and update recipes
