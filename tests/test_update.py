@@ -13,21 +13,6 @@ from unittest.mock import MagicMock, patch
 from scripts import update
 
 
-def deb_download(architecture="x64", version="1.2.2"):
-    file_arch = {"x64": "amd64", "arm64": "arm64"}[architecture]
-    url = (
-        f"https://gitcode.com/Pylogmon/Manggo/releases/download/{version}/"
-        f"manggo_{version}_{file_arch}.deb"
-    )
-    return {
-        "platform": "Linux",
-        "architecture": architecture,
-        "version": version,
-        "systemRequirements": "Ubuntu/Debian",
-        "target": {"kind": "externalUrl", "externalUrl": url, "href": url},
-    }
-
-
 def make_http_error(code: int, headers: dict[str, str] | None = None):
     msg = Message()
     for key, value in (headers or {}).items():
@@ -39,95 +24,6 @@ def make_http_error(code: int, headers: dict[str, str] | None = None):
         msg,
         io.BytesIO(b""),
     )
-
-
-class ManggoReleaseTests(TestCase):
-    def discover(self, *items):
-        data = {
-            "data": {"sections": [{"type": "download", "download": {"items": items}}]}
-        }
-        with patch.object(update, "get_json", return_value=data):
-            return update.manggo({"pkgver": "1.2.2"})
-
-    def test_current_homepage_schema_discovers_debian_release(self):
-        self.assertEqual(
-            self.discover(deb_download(), deb_download("arm64")),
-            {"pkgver": "1.2.2"},
-        )
-
-    def test_other_downloads_do_not_contribute_versions(self):
-        rpm = deb_download(version="9.0.0")
-        rpm["systemRequirements"] = "deb"
-        rpm["target"] = {"href": "https://example.com/manggo.rpm?filename=manggo.deb"}
-        windows = deb_download(version="9.1.0")
-        windows["platform"] = "Windows"
-        unsupported_arch = deb_download(version="9.2.0")
-        unsupported_arch["architecture"] = "x86"
-        self.assertEqual(
-            self.discover(deb_download(), rpm, windows, unsupported_arch),
-            {"pkgver": "1.2.2"},
-        )
-
-    def test_debian_url_query_and_fragment_do_not_hide_file_type(self):
-        item = deb_download()
-        item["target"]["href"] += "?download=1#binary"
-        self.assertEqual(self.discover(item), {"pkgver": "1.2.2"})
-
-    def test_external_url_is_used_when_href_is_absent_or_empty(self):
-        for href in (None, ""):
-            with self.subTest(href=href):
-                item = deb_download()
-                if href is None:
-                    item["target"].pop("href")
-                else:
-                    item["target"]["href"] = href
-                self.assertEqual(self.discover(item), {"pkgver": "1.2.2"})
-
-    def test_null_target_and_null_urls_are_ignored(self):
-        null_target = deb_download(version="9.0.0")
-        null_target["target"] = None
-        null_urls = deb_download(version="9.1.0")
-        null_urls["target"] = {"href": None, "externalUrl": None}
-        self.assertEqual(
-            self.discover(deb_download(), null_target, null_urls),
-            {"pkgver": "1.2.2"},
-        )
-
-    def test_href_takes_precedence_over_external_url(self):
-        item = deb_download(version="9.0.0")
-        item["target"]["href"] = "https://example.com/manggo.rpm"
-        self.assertEqual(self.discover(deb_download(), item), {"pkgver": "1.2.2"})
-
-    def test_missing_debian_download_fails(self):
-        missing_target = deb_download()
-        missing_target.pop("target")
-        for items in ((), (missing_target,)):
-            with self.subTest(items=items):
-                with self.assertRaisesRegex(RuntimeError, r"found \[\]"):
-                    self.discover(*items)
-
-    def test_selected_download_without_version_fails(self):
-        item = deb_download()
-        item.pop("version")
-        with self.assertRaises(KeyError):
-            self.discover(item)
-
-    def test_malformed_or_malicious_version_fails(self):
-        for bad_version in ("1.2.2;id", "1.2.2\n$(id)", "", None, 123):
-            with self.subTest(bad_version=bad_version):
-                item = deb_download()
-                item["version"] = bad_version
-                with self.assertRaisesRegex(RuntimeError, r"unexpected Manggo version"):
-                    self.discover(item)
-
-    def test_conflicting_debian_versions_fail(self):
-        with self.assertRaisesRegex(RuntimeError, r"found \['1\.2\.2', '1\.2\.3'\]"):
-            self.discover(deb_download(), deb_download("arm64", "1.2.3"))
-
-    def test_version_prefix_is_normalized_before_comparison(self):
-        item = deb_download("arm64")
-        item["version"] = "v1.2.2"
-        self.assertEqual(self.discover(deb_download(), item), {"pkgver": "1.2.2"})
 
 
 class FaceformWrapReleaseTests(TestCase):
@@ -351,10 +247,10 @@ class UpdateWorkflowTests(TestCase):
     def test_update_rolls_back_pkgbuild_and_srcinfo_on_failure(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            pkg = root / "packages/manggo"
+            pkg = root / "packages/demo"
             pkg.mkdir(parents=True)
-            original_pkgbuild = "pkgname=manggo\npkgver=1.0.0\npkgrel=2\n"
-            original_srcinfo = "pkgbase = manggo\n\tpkgver = 1.0.0\n\tpkgrel = 2\n"
+            original_pkgbuild = "pkgname=demo\npkgver=1.0.0\npkgrel=2\n"
+            original_srcinfo = "pkgbase = demo\n\tpkgver = 1.0.0\n\tpkgrel = 2\n"
             (pkg / "PKGBUILD").write_text(original_pkgbuild)
             (pkg / ".SRCINFO").write_text(original_srcinfo)
 
@@ -362,7 +258,7 @@ class UpdateWorkflowTests(TestCase):
                 if args == ["updpkgsums"]:
                     # Simulate updpkgsums rewriting checksums in PKGBUILD.
                     (pkg / "PKGBUILD").write_text(
-                        "pkgname=manggo\npkgver=1.1.0\npkgrel=1\nsha256sums=('deadbeef')\n"
+                        "pkgname=demo\npkgver=1.1.0\npkgrel=1\nsha256sums=('deadbeef')\n"
                     )
                     return subprocess.CompletedProcess(args, 0, stdout="")
                 # Simulate a partial/corrupted .SRCINFO before makepkg fails.
@@ -371,14 +267,14 @@ class UpdateWorkflowTests(TestCase):
 
             with (
                 patch.object(update, "ROOT", root),
-                patch.dict(update.CHECKS, {"manggo": lambda _cur: {"pkgver": "1.1.0"}}),
+                patch.dict(update.CHECKS, {"demo": lambda _cur: {"pkgver": "1.1.0"}}),
                 patch.object(update, "run", return_value="1"),
                 patch.object(
                     update.subprocess, "run", side_effect=fail_after_mutating_both
                 ),
             ):
                 with self.assertRaises(subprocess.CalledProcessError):
-                    update.update("manggo")
+                    update.update("demo")
 
             self.assertEqual((pkg / "PKGBUILD").read_text(), original_pkgbuild)
             self.assertEqual((pkg / ".SRCINFO").read_text(), original_srcinfo)
@@ -386,27 +282,27 @@ class UpdateWorkflowTests(TestCase):
     def test_update_rejects_downgrade_before_modifying_pkgbuild(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            pkg = root / "packages/manggo"
+            pkg = root / "packages/demo"
             pkg.mkdir(parents=True)
-            original_pkgbuild = "pkgname=manggo\npkgver=2.0.0\npkgrel=1\n"
+            original_pkgbuild = "pkgname=demo\npkgver=2.0.0\npkgrel=1\n"
             (pkg / "PKGBUILD").write_text(original_pkgbuild)
 
             with (
                 patch.object(update, "ROOT", root),
-                patch.dict(update.CHECKS, {"manggo": lambda _cur: {"pkgver": "1.9.0"}}),
+                patch.dict(update.CHECKS, {"demo": lambda _cur: {"pkgver": "1.9.0"}}),
                 patch.object(update, "run", return_value="-1"),
             ):
                 with self.assertRaisesRegex(RuntimeError, r"is not newer than 2\.0\.0"):
-                    update.update("manggo")
+                    update.update("demo")
 
             self.assertEqual((pkg / "PKGBUILD").read_text(), original_pkgbuild)
 
     def test_update_writes_exact_srcinfo_and_resets_pkgrel_on_new_pkgver(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            pkg = root / "packages/manggo"
+            pkg = root / "packages/demo"
             pkg.mkdir(parents=True)
-            (pkg / "PKGBUILD").write_text("pkgname=manggo\npkgver=1.0.0\npkgrel=3\n")
+            (pkg / "PKGBUILD").write_text("pkgname=demo\npkgver=1.0.0\npkgrel=3\n")
             (pkg / ".SRCINFO").write_text("old\n")
 
             def fake_subprocess_run(args, **_kwargs):
@@ -414,23 +310,23 @@ class UpdateWorkflowTests(TestCase):
                     return subprocess.CompletedProcess(args, 0, stdout="")
                 if args == ["makepkg", "--printsrcinfo"]:
                     return subprocess.CompletedProcess(
-                        args, 0, stdout="pkgbase = manggo\n\tpkgver = 1.1.0\n\n"
+                        args, 0, stdout="pkgbase = demo\n\tpkgver = 1.1.0\n\n"
                     )
                 raise AssertionError(f"unexpected command: {args}")
 
             with (
                 patch.object(update, "ROOT", root),
-                patch.dict(update.CHECKS, {"manggo": lambda _cur: {"pkgver": "1.1.0"}}),
+                patch.dict(update.CHECKS, {"demo": lambda _cur: {"pkgver": "1.1.0"}}),
                 patch.object(update, "run", return_value="1"),
                 patch.object(update.subprocess, "run", side_effect=fake_subprocess_run),
             ):
-                self.assertTrue(update.update("manggo"))
+                self.assertTrue(update.update("demo"))
 
             self.assertEqual(
                 (pkg / "PKGBUILD").read_text(),
-                "pkgname=manggo\npkgver=1.1.0\npkgrel=1\n",
+                "pkgname=demo\npkgver=1.1.0\npkgrel=1\n",
             )
             self.assertEqual(
                 (pkg / ".SRCINFO").read_text(),
-                "pkgbase = manggo\n\tpkgver = 1.1.0\n\n",
+                "pkgbase = demo\n\tpkgver = 1.1.0\n\n",
             )

@@ -7,20 +7,18 @@
 </div>
 
 AUR packages maintained by `liblaf`. GitHub Actions checks for updates and
-publishes `faceform-wrap` and `mihomo-smart-bin` daily. The maintainers publish
-`manggo` manually.
+publishes `faceform-wrap` and `mihomo-smart-bin` daily.
 
 | Package                                                                 | Description                                              | Architectures      |
 | ----------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
 | [faceform-wrap](https://aur.archlinux.org/packages/faceform-wrap)       | Topology transfer tool that fits a base mesh to 3D scans | x86_64             |
-| [manggo](https://aur.archlinux.org/packages/manggo)                     | Desktop translation and screenshot OCR assistant         | x86_64, aarch64    |
 | [mihomo-smart-bin](https://aur.archlinux.org/packages/mihomo-smart-bin) | Mihomo with the Smart policy group and LightGBM model    | x86_64 (x86-64-v3) |
 
 ```bash
-paru -S faceform-wrap manggo mihomo-smart-bin
+paru -S faceform-wrap mihomo-smart-bin
 ```
 
-Faceform Wrap and Manggo are closed source, so their names have no `-bin`
+Faceform Wrap is closed source, so its name has no `-bin`
 suffix, following the [non-free package guidelines]. Mihomo is open source and
 these are prebuilt binaries, so the package takes the `-bin` suffix.
 
@@ -28,7 +26,6 @@ these are prebuilt binaries, so the package takes the `-bin` suffix.
 
 Command names follow upstream, including capitalization and suffixes. Faceform
 Wrap provides `Wrap.sh` and `WrapCmd.sh` on `PATH`; its desktop entry uses `Wrap.sh`.
-Manggo's command is `manggo`.
 
 ## Layout
 
@@ -89,9 +86,6 @@ mise run lint                 # .SRCINFO, namcap, ShellCheck, actionlint, tests
 mise run build <package>      # clean build, namcap, install, smoke test
 mise run publish              # trigger the GitHub workflow
 ```
-
-For Manggo, `mise run update manggo` and `mise run build manggo` work locally.
-`mise run publish` excludes it.
 
 To change a recipe by hand, edit `PKGBUILD`, bump `pkgrel` if users need
 to rebuild, run `mise run srcinfo`, and open a pull request with signed commits

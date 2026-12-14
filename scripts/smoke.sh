@@ -60,7 +60,7 @@ no_missing_libraries() {
 
 name=${1:?package name required}
 case "${name}" in
-  faceform-wrap | manggo | mihomo-smart-bin) ;;
+  faceform-wrap | mihomo-smart-bin) ;;
   *)
     echo "No smoke test for ${name}" >&2
     exit 1
@@ -88,16 +88,6 @@ case "${name}" in
     no_missing_libraries /usr/lib/faceform-wrap/lib/python*/lib-dynload
     # Plugins inherit the executables' $ORIGIN/lib DT_RPATH at runtime.
     no_missing_libraries --library-path /usr/lib/faceform-wrap/lib /usr/lib/faceform-wrap/plugins
-    ;;
-  manggo)
-    check_launcher manggo
-    check_license "${name}"
-    as_user test /usr/bin/manggo -ef /usr/lib/manggo/manggo
-    grep -Fxq 'Exec=/usr/bin/manggo' /usr/share/applications/manggo.desktop
-    output=$(as_user manggo --version)
-    echo "${output}"
-    [[ ${output} == *"Manggo ${pkgver}"* ]]
-    no_missing_libraries /usr/lib/manggo
     ;;
   mihomo-smart-bin)
     check_launcher mihomo

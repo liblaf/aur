@@ -12,7 +12,6 @@ words:
   - ayaya
   - dbus
   - dynload
-  - espeak
   - gabcdef
   - gdbm
   - golangci
@@ -25,8 +24,6 @@ words:
   - liblaf
   - libstdc
   - magick
-  - manggo
-  - manggo's
   - mihomo
   - neko
   - noconfirm
@@ -39,7 +36,6 @@ words:
   - printsrcinfo
   - pycache
   - pydepends
-  - pylogmon
   - pytest
   - reraises
   - rhysd
