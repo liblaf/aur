@@ -13,14 +13,13 @@ Linux container, smoke-tests the installed package, and publishes it to the AUR.
 | Package                                                                 | Description                                              | Architectures      |
 | ----------------------------------------------------------------------- | -------------------------------------------------------- | ------------------ |
 | [faceform-wrap](https://aur.archlinux.org/packages/faceform-wrap)       | Topology transfer tool that fits a base mesh to 3D scans | x86_64             |
-| [manggo](https://aur.archlinux.org/packages/manggo)                     | Desktop translation and screenshot OCR assistant         | x86_64, aarch64    |
 | [mihomo-smart-bin](https://aur.archlinux.org/packages/mihomo-smart-bin) | Mihomo with the Smart policy group and LightGBM model    | x86_64 (x86-64-v3) |
 
 ```bash
-paru -S faceform-wrap manggo mihomo-smart-bin
+paru -S faceform-wrap mihomo-smart-bin
 ```
 
-Faceform Wrap and Manggo are closed source, so their names have no `-bin`
+Faceform Wrap is closed source, so its name has no `-bin`
 suffix, following the [non-free package guidelines]. Mihomo is open source and
 these are prebuilt binaries, so the package takes the `-bin` suffix.
 
@@ -28,7 +27,6 @@ these are prebuilt binaries, so the package takes the `-bin` suffix.
 
 Command names follow upstream, including capitalization and suffixes. Faceform
 Wrap provides `Wrap.sh` and `WrapCmd.sh` on `PATH`; its desktop entry uses `Wrap.sh`.
-Manggo's command is `manggo`.
 
 ## Layout
 

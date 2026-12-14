@@ -15,7 +15,6 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
-import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -75,39 +74,6 @@ def validate_change(key: str, value: str) -> None:
             raise RuntimeError(f"invalid pkgrel: {value!r}")
     elif not VALUE_RE.fullmatch(value):
         raise RuntimeError(f"invalid PKGBUILD value for {key}: {value!r}")
-
-
-def manggo(current: dict[str, str]) -> dict[str, str]:
-    data = get_json("https://manggo.pylogmon.cn/api/v1/public/homepage?locale=en")
-    section = next(
-        (s for s in data["data"]["sections"] if s.get("type") == "download"),
-        None,
-    )
-    if section is None:
-        raise RuntimeError("Manggo homepage has no download section")
-    items = section["download"]["items"]
-    versions = set()
-    for item in items:
-        if item.get("platform") != "Linux" or item.get("architecture") not in (
-            "x64",
-            "arm64",
-        ):
-            continue
-        target = item.get("target") or {}
-        url = target.get("href") or target.get("externalUrl") or ""
-        if urllib.parse.urlsplit(url).path.endswith(".deb"):
-            raw_version = item["version"]
-            if not isinstance(raw_version, str):
-                raise RuntimeError(f"unexpected Manggo version: {raw_version!r}")
-            match = re.fullmatch(r"v?([0-9]+(?:\.[0-9]+)*)", raw_version)
-            if not match:
-                raise RuntimeError(f"unexpected Manggo version: {raw_version!r}")
-            versions.add(match[1])
-    if len(versions) != 1:
-        raise RuntimeError(
-            f"expected one Manggo Linux version, found {sorted(versions)}"
-        )
-    return {"pkgver": versions.pop()}
 
 
 def mihomo_smart_bin(current: dict[str, str]) -> dict[str, str]:
@@ -244,7 +210,6 @@ def faceform_wrap(current: dict[str, str]) -> dict[str, str]:
 
 CHECKS = {
     "faceform-wrap": faceform_wrap,
-    "manggo": manggo,
     "mihomo-smart-bin": mihomo_smart_bin,
 }
 
