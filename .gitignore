@@ -1,4 +1,5 @@
 __pycache__/
+.cspellcache
 # makepkg output when building in a package directory
 packages/*/src/
 packages/*/pkg/

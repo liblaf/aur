@@ -18,8 +18,8 @@ class PublishScriptTests(TestCase):
         self.remotes.mkdir()
         self.checkout = self.root / "checkout"
         self.checkout.mkdir()
-        (self.checkout / ".gitignore").write_text(
-            "packages/*/*.pkg.tar.zst\n*.ignored\n"
+        (self.checkout / ".gitignore").write_bytes(
+            (SCRIPTS.parent / ".gitignore").read_bytes()
         )
         self.git(self.checkout, "init", "--quiet")
         self.git(self.checkout, "add", ".gitignore")
@@ -30,6 +30,7 @@ class PublishScriptTests(TestCase):
             **os.environ,
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "XDG_CONFIG_HOME": str(self.root / "config"),
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.file://{self.remotes}/.insteadOf",
             "GIT_CONFIG_VALUE_0": "ssh://aur@aur.archlinux.org/",
@@ -131,6 +132,7 @@ class PublishScriptTests(TestCase):
             extra={"nested/helper.sh": "#!/bin/sh\n"},
         )
         (self.checkout / "packages/demo/leftover.pkg.tar.zst").write_text("ignored")
+        (self.checkout / "packages/demo/.cspellcache").write_text("ignored")
 
         result = self.publish("demo")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -148,7 +150,7 @@ class PublishScriptTests(TestCase):
         data_dir = self.checkout / "packages/demo/data"
         data_dir.mkdir()
         (data_dir / "keep.txt").write_text("keep\n")
-        (data_dir / "skip.ignored").write_text("skip\n")
+        (data_dir / ".cspellcache").write_text("skip\n")
         (self.checkout / "rel-tmp").mkdir()
 
         result = self.publish("demo", extra_env={"TMPDIR": "rel-tmp"})
