@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [faceform-wrap, manggo, mihomo-smart-bin]
+        package: [faceform-wrap, mihomo-smart-bin]
     runs-on: ubuntu-24.04
     container: archlinux:base-devel@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062
     timeout-minutes: 60

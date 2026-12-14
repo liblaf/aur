@@ -25,7 +25,7 @@ class PackageArtifactTests(TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.checkout = self.root / "checkout"
-        for name in ("faceform-wrap", "manggo", "mihomo-smart-bin"):
+        for name in ("faceform-wrap", "mihomo-smart-bin"):
             self.write_recipe(self.checkout, name, "old")
         self.git("init", "--quiet")
         self.git("add", "packages")
@@ -147,19 +147,21 @@ class PackageArtifactTests(TestCase):
     def test_single_faceform_archive_preserves_wrapper_and_srcinfo(self):
         self.assert_applied({"faceform-wrap": self.stage_and_download("faceform-wrap")})
         self.assertIn(
-            "pkgver=old", (self.checkout / "packages/manggo/PKGBUILD").read_text()
+            "pkgver=old",
+            (self.checkout / "packages/mihomo-smart-bin/PKGBUILD").read_text(),
         )
 
     def test_two_archives_merge_and_apply_their_own_recipes(self):
         # Download order does not determine the package names output order.
         recipes = {
-            name: self.stage_and_download(name) for name in ("manggo", "faceform-wrap")
+            name: self.stage_and_download(name)
+            for name in ("mihomo-smart-bin", "faceform-wrap")
         }
         self.assert_applied(recipes)
 
     def test_unchanged_recipe_reports_changed_false(self):
-        recipe = self.stage_and_download("manggo", version="old")
-        self.assert_applied({"manggo": recipe}, changed=False)
+        recipe = self.stage_and_download("mihomo-smart-bin", version="old")
+        self.assert_applied({"mihomo-smart-bin": recipe}, changed=False)
 
     def test_deleted_files_are_removed_from_checkout(self):
         recipe = self.stage_and_download("mihomo-smart-bin", include_launcher=False)
@@ -177,13 +179,13 @@ class PackageArtifactTests(TestCase):
 
     def test_stage_cleans_stale_artifact_files_and_rejects_invalid_names(self):
         build = self.root / "build-stale"
-        self.write_recipe(build, "manggo", "tested")
+        self.write_recipe(build, "mihomo-smart-bin", "tested")
         build_temp = self.root / "temp-stale"
-        stale = build_temp / "artifacts/package-manggo/stale.txt"
+        stale = build_temp / "artifacts/package-mihomo-smart-bin/stale.txt"
         stale.parent.mkdir(parents=True)
         stale.write_text("leftover\n")
         subprocess.run(
-            ["bash", str(SCRIPTS / "stage-package.sh"), "manggo"],
+            ["bash", str(SCRIPTS / "stage-package.sh"), "mihomo-smart-bin"],
             cwd=build,
             env={**os.environ, "RUNNER_TEMP": str(build_temp)},
             check=True,
@@ -218,12 +220,12 @@ class PackageArtifactTests(TestCase):
                 if mode == "symlink":
                     target = self.root / "symlink-target"
                     target.mkdir()
-                    (target / "PKGBUILD").write_text("pkgname=manggo\n")
-                    (target / ".SRCINFO").write_text("pkgbase = manggo\n")
-                    (self.download / "package-manggo").symlink_to(target)
+                    (target / "PKGBUILD").write_text("pkgname=mihomo-smart-bin\n")
+                    (target / ".SRCINFO").write_text("pkgbase = mihomo-smart-bin\n")
+                    (self.download / "package-mihomo-smart-bin").symlink_to(target)
                 else:
-                    self.stage_and_download("manggo")
-                    srcinfo = self.download / "package-manggo/.SRCINFO"
+                    self.stage_and_download("mihomo-smart-bin")
+                    srcinfo = self.download / "package-mihomo-smart-bin/.SRCINFO"
                     if mode == "missing":
                         srcinfo.unlink()
                     elif mode == "empty":
@@ -254,6 +256,8 @@ class PackageArtifactTests(TestCase):
                 self.assertIn(
                     f"{bad_name}: no package directory in the checkout", result.stderr
                 )
-                self.assertTrue((self.checkout / "packages/manggo/PKGBUILD").is_file())
+                self.assertTrue(
+                    (self.checkout / "packages/mihomo-smart-bin/PKGBUILD").is_file()
+                )
                 self.assertFalse((self.checkout / "packages/unknown-package").exists())
                 self.assertFalse(self.output.exists())
