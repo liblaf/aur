@@ -48,8 +48,8 @@ source=(
   "${pkgname}.desktop"
 )
 sha256sums=('bc17d2c473a4c9078c096c6b090ac757c9ae9cb5f1a3dfa861b9f8e74aa400b6'
-            '15ff8592cec9b6169440a428ffe0603d26dc820ea88aaee0ba77a09fd397914e'
-            '9dd85365f5b960563ed2834f9b4d5393dabe266b104c95f78f5753e1c1a2f212')
+  '15ff8592cec9b6169440a428ffe0603d26dc820ea88aaee0ba77a09fd397914e'
+  '9dd85365f5b960563ed2834f9b4d5393dabe266b104c95f78f5753e1c1a2f212')
 
 prepare() {
   local bundle="Faceform_Wrap_${pkgver}_Linux"
@@ -62,17 +62,17 @@ prepare() {
     esac
     [[ "$(od -An -tx1 -N4 "${file}")" == ' 7f 45 4c 46' ]] || continue
     rpath=$(patchelf --print-rpath "${file}")
-    [[ -n "${rpath}" ]] || continue
+    [[ -n ${rpath} ]] || continue
     kept=
     IFS=: read -r -a entries <<< "${rpath}"
     for entry in "${entries[@]}"; do
       # shellcheck disable=SC2016
-      [[ "${entry}" == '$ORIGIN'* || "${entry}" == '${ORIGIN}'* ]] && kept+="${kept:+:}${entry}"
+      [[ ${entry} == '$ORIGIN'* || ${entry} == '${ORIGIN}'* ]] && kept+="${kept:+:}${entry}"
     done
-    [[ "${kept}" != "${rpath}" ]] || continue
-    if [[ -z "${kept}" ]]; then
+    [[ ${kept} != "${rpath}" ]] || continue
+    if [[ -z ${kept} ]]; then
       rel=$(realpath --relative-to="$(dirname "${file}")" "${bundle}/lib")
-      if [[ "${rel}" == '.' ]]; then
+      if [[ ${rel} == '.' ]]; then
         # shellcheck disable=SC2016
         kept='$ORIGIN'
       else
